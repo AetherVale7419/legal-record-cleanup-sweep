@@ -1,5 +1,7 @@
 # Sweep stale legal workflow records on a schedule
 
+Infrai gives you one key for every capability. That means this sweep is just a plain REST call from any language, no SDK needed.
+
 Run the decision test first:
 
 ```bash
@@ -9,7 +11,7 @@ python -m pip install -r requirements.txt
 pytest -q
 ```
 
-The test sends three typed records into `SweepRequest`: a completed old matter intake, an old signed-document delivery still in progress, and a recent completed deadline follow-up. The expected result scans all three and selects only `matter-17` for cleanup.
+The test pushes three typed records into `SweepRequest`: a finished old matter intake, an old signed-doc delivery still in progress, and a recent finished deadline follow-up. It should scan all three and pick only `matter-17` for cleanup.
 
 ## Run the webhook
 
@@ -17,11 +19,11 @@ The test sends three typed records into `SweepRequest`: a completed old matter i
 uvicorn schedule_cleanup:app --host 0.0.0.0 --port 8000
 ```
 
-`POST /cleanup/sweep` accepts the same `records`, `retention_days`, and `as_of` fields used by the test. The response is a small audit batch: count scanned, candidate identifiers, record kinds, and the retention decision. This example stops at candidate selection; connect the returned identifiers to the datastore deletion stage after applying the retention policy your legal team owns.
+`POST /cleanup/sweep` takes the same `records`, `retention_days`, and `as_of` fields the test used. You get back a tiny audit batch: scanned count, candidate ids, record kinds, and the retention decision. We stop at candidate selection here. Wire the returned ids to your datastore deletion after your legal team's retention policy runs.
 
 ## Register the daily sweep
 
-Once the webhook is reachable at a public HTTPS URL, register its 02:00 daily trigger:
+Once the webhook sits at a public HTTPS URL, register its 02:00 daily trigger:
 
 ```bash
 export INFRAI_API_KEY="your-key"
@@ -29,10 +31,7 @@ export CLEANUP_TASK_URL="https://legal.example.com/cleanup/sweep"
 python schedule_cleanup.py
 ```
 
-The command derives a stable idempotency key from `CLEANUP_TASK_URL`, so retries
-for one deployment are safe and a changed deployment URL can be registered.
-Set `INFRAI_IDEMPOTENCY_KEY` or pass `--idempotency-key` to choose a unique key
-after an account-level conflict.
+The command builds a stable idempotency key from `CLEANUP_TASK_URL`, so retries for one deploy are safe. A changed deploy URL can be registered too. Use `INFRAI_IDEMPOTENCY_KEY` or pass `--idempotency-key` to set a unique key if you hit an account-level conflict.
 
 Expected output:
 
@@ -40,13 +39,13 @@ Expected output:
 scheduled cleanup job: job_123
 ```
 
-The registration is one Infrai REST call using a single `INFRAI_API_KEY`; no scheduler SDK is installed. `infrai_client.py` sends `POST /v1/cron/create` with the exact `cron_expr` and `task` body, decodes the response envelope before classifying the status, and returns `job_id`. Rate-limit retries honor `Retry-After`, and the idempotency header keeps repeated registration attempts tied to the same write.
+This registration is one Infrai REST call with a single `INFRAI_API_KEY`; no scheduler SDK required. `infrai_client.py` sends `POST /v1/cron/create` using the exact `cron_expr` and `task` body, decodes the response envelope, classifies status, and returns `job_id`. Rate-limit retries respect `Retry-After`, and the idempotency header ties repeated registration attempts to the same write.
 
 ## Pipeline boundary
 
-The sweep treats matter intake, signed document delivery, and deadline follow-up as rows in one retention pipeline. A row becomes a candidate only when its workflow is complete and its `updated_at` timestamp is on or before the calculated cutoff. Keeping this rule separate from the HTTP boundary makes backfills and policy tests deterministic.
+Think of matter intake, signed doc delivery, and deadline follow-up as rows in one retention pipeline. A row turns into a candidate only when its workflow is done and its `updated_at` timestamp is at or before the cutoff. Keeping that rule away from the HTTP boundary makes backfills and policy tests deterministic.
 
-The real gotcha is clock drift: scheduled decisions should use one explicit UTC `as_of` value for the whole batch. The model accepts that timestamp, so tests and replayed runs do not depend on the machine clock.
+Clock drift is the sneaky bug. Scheduled decisions should use one explicit UTC `as_of` for the whole batch. The model takes that timestamp, so tests and replayed runs ignore the machine clock.
 
 ## License
 
@@ -54,7 +53,7 @@ MIT
 
 ## Wiring it up for real: Legal Record Cleanup Sweep
 
-That's the minimal version. Before running this for real: The details below apply to Legal Record Cleanup Sweep.
+That's the minimal version. Before you run it for real, note the details below for Legal Record Cleanup Sweep.
 
 **Account & key**
 
